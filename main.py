@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Path, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, computed_field
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Optional
 import json
 
 app = FastAPI()
@@ -15,6 +15,7 @@ class Patient(BaseModel):
     gender : Annotated[Literal['male', 'female', 'others'],Field(..., description="Gender of the patient.")]
     height : Annotated[float, Field(gt=0, description="Height of the patient in mtrs")]
     weight : Annotated[float, Field(..., gt=0, description="Weight of the patient in kgs")]
+
 
     @computed_field
     @property
@@ -30,9 +31,18 @@ class Patient(BaseModel):
         elif self.bmi < 25:
             return 'Normal'
         elif self.bmi < 30:
-            return 'Normal'
+            return 'Overweight'
         else:
             return 'Obese'
+
+class Patient_Update(BaseModel):
+    name : Annotated[Optional[str], Field(default = None)]
+    city : Annotated[Optional[str], Field(default = None)]
+    age : Annotated[Optional[int], Field(default = None, gt=0)]
+    gender : Annotated[Optional[Literal['male', 'female', 'others']], Field(default = None)]
+    height : Annotated[Optional[float], Field(default = None, gt=0)]
+    weight : Annotated[Optional[float], Field(default = None, gt=0)]
+
 
 def load_data():
     with open('patient.json', 'r') as f:
@@ -102,3 +112,52 @@ def create_patient(patient : Patient):
     save_data(data)
 
     return JSONResponse(status_code=201, content={'message':'Patient created successfully.'})
+
+
+@app.put('/edit')
+def update_patient(patient_id: str, patient_update : Patient_Update):
+    data = load_data()
+
+    if patient_id not in data:
+        raise HTTPException(status_code = 404, detail = 'Patient data not found!')
+    
+    existing_patient_info = data[patient_id]
+
+    updated_patient_info = patient_update.model_dump(exclude_unset = True)
+
+    for key, value in updated_patient_info.items():
+        existing_patient_info[key] = value
+
+    #existing_patient_info -> pydantic object -> update bmi + verdict
+    existing_patient_info['id'] =  patient_id
+    patient_pydantic_object = Patient(**existing_patient_info) 
+
+    #pydantic object -> dict 
+    existing_patient_info = patient_pydantic_object.model_dump(exclude = 'id')
+
+    # add this dist to data
+    data[patient_id] = existing_patient_info
+
+    # save data
+    save_data(data)
+
+    return JSONResponse(status_code = 200, content = {'message' : 'Patient data updated successfully'})
+
+
+#To Delete the Patient Data
+
+@app.delete('/delete/{patient_id}')
+def delete_patient(patient_id : str):
+
+    #load the data
+    data = load_data()
+
+    #check the valid id
+    if patient_id not in data:
+        raise HTTPException(status_code= 404, detail='Patient Id not found')
+    
+    del data[patient_id]
+
+    save_data(data)
+
+    return JSONResponse(status_code=200, content={'message': 'Patient data deleted sucessfully'})
